@@ -158,7 +158,9 @@
   const uyanik = () => { if (document.visibilityState === "visible") navigator.wakeLock?.request("screen").catch(() => {}); };
 
   async function ac() {
-    let l; try { l = await (await fetch("oyun.json", { cache: "no-cache" })).json(); } catch (e) { return hata("Oyun dosyalarına ulaşılamadı. İnternetini kontrol edip yeniden dene."); }
+    // telefon eski sayfayi 10 dakika saklayabilir; eski sayfa yeni oyun dosyalariyla calismaz: sayfanin surumu listeninkine uymuyorsa sayfa bir kez yenilenir
+    let l; const SURUM = "505061594b4a"; try { l = await (await fetch("liste.json", { cache: "no-cache" })).json(); } catch (e) { return hata("Oyun dosyalarına ulaşılamadı. İnternetini kontrol edip yeniden dene."); }
+    if (l.surum !== SURUM) { let ilk = false; try { ilk = sessionStorage.mahalleYenilendi !== l.surum; sessionStorage.mahalleYenilendi = l.surum; } catch (e) {} if (!ilk) return hata("Oyun şu an güncelleniyor. Bir dakika sonra yeniden dene."); try { await fetch(location.href, { cache: "reload" }); } catch (e) {} location.reload(); return; }
     const astc = (() => { try { const g = document.createElement("canvas").getContext("webgl2"), v = !!g.getExtension("WEBGL_compressed_texture_astc"); g.getExtension("WEBGL_lose_context")?.loseContext(); return v; } catch (e) { return true; } })();
     const harita = l.harita || [], gerekli = harita.filter(p => !p.tur || p.tur === (astc ? "astc" : "dxt")), hepsi = [...Object.values(l.dosya), ...gerekli].flatMap(d => d.parcalar), surum = hepsi[0].ad + hepsi.length; toplam = hepsi.reduce((t, p) => t + p.boy, 0);
     let kalan = hepsi; try { depo = await caches.open("mahalle"); const var_ = new Set((await depo.keys()).map(r => r.url)), gerek = new Set(hepsi.map(adresi)); for (const u of var_) if (!gerek.has(u)) await depo.delete(u); kalan = hepsi.filter(p => !var_.has(adresi(p))); } catch (e) { depo = null; }
