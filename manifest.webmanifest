@@ -1,0 +1,2 @@
+{ "name": "Mahalle", "short_name": "Mahalle", "lang": "tr", "start_url": "./index.html", "scope": "./", "display": "fullscreen", "orientation": "landscape", "background_color": "#0b0f15", "theme_color": "#0b0f15",
+  "icons": [ { "src": "TemplateData/ikon-180.png", "sizes": "180x180", "type": "image/png" }, { "src": "TemplateData/ikon-512.png", "sizes": "512x512", "type": "image/png" } ] }

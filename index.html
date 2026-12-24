@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Mahalle</title>
+<meta name="description" content="Tarayıcıda açılan açık dünya mahalle oyunu. Telefonda yan tutarak oyna.">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Mahalle">
+<meta property="og:description" content="Telefonda tarayıcıdan açılan açık dünya mahalle oyunu.">
+<meta property="og:image" content="https://adamin4minakoyarim.github.io/mahalle/TemplateData/kapak.jpg">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mahalle">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0f15">
+<link rel="apple-touch-icon" href="TemplateData/ikon-180.png">
+<link rel="icon" href="TemplateData/ikon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  :root { color-scheme: dark; --kapak: url(TemplateData/kapak.jpg); }
+  @media (orientation: portrait) { :root { --kapak: url(TemplateData/kapak-dik.jpg); } }
+  * { box-sizing: border-box; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0f15; color: #fff; font: 500 16px/1.4 -apple-system, "SF Pro Text", "Segoe UI", sans-serif; overscroll-behavior: none; touch-action: none; position: fixed; inset: 0; }
+  #oyun { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+  .perde { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-left)); background: linear-gradient(180deg, #0b0f1540 0%, #0b0f1573 45%, #0b0f15e6 100%), var(--kapak) center / cover #1a1512; transition: opacity .6s; text-shadow: 0 1px 10px #000a; }
+  .perde.git { opacity: 0; pointer-events: none; }
+  button { text-shadow: none; }
+  h1 { margin: 0; font-size: clamp(44px, 13vh, 84px); line-height: 1; letter-spacing: -.03em; font-weight: 800; }
+  .yol { width: min(420px, 70vw); height: 8px; border-radius: 4px; background: #ffffff2e; overflow: hidden; margin-top: 10px; }
+  .yol i { display: block; height: 100%; width: 0; background: #ffc85a; border-radius: 4px; transition: width .25s; }
+  #durum { min-height: 1.4em; font-variant-numeric: tabular-nums; }
+  #hata { max-width: 34em; color: #ffdcd2; }
+  #hata:empty, #ipucu:empty { display: none; }
+  #ipucu { max-width: 32em; font-size: 15px; opacity: .92; }
+  button { font: inherit; font-weight: 700; color: #17120f; background: #ffc85a; border: 0; border-radius: 12px; padding: 12px 22px; min-height: 46px; }
+  [hidden] { display: none !important; }
+  .dugmeler { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 6px; }
+  #basla { min-width: 190px; min-height: 56px; font-size: 21px; border-radius: 16px; }
+  .ikinci { background: #ffffff2b; color: #fff; }
+  #ipucu { text-wrap: balance; }
+  #ipucu b { color: #ffc85a; }
+  #ipucu svg { width: 19px; height: 19px; vertical-align: -3px; margin: 0 5px 0 1px; }
+  .kucuk { font-size: 14px; opacity: .85; }
+  #lisans { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); color: #ffffffd0; font-size: 13px; padding: 10px; }
+  #durdu { z-index: 6; }
+  #cevir { display: none; background: #0b0f15; z-index: 5; font-size: 20px; }
+  #cevir svg { width: 76px; height: 76px; }
+  @media (orientation: portrait) and (pointer: coarse) { .oyunda #cevir { display: flex; } }
+</style>
+</head>
+<body>
+<canvas id="oyun" tabindex="-1"></canvas>
+<div class="perde" id="yukleme">
+  <h1>Mahalle</h1>
+  <div class="yol" id="yol" hidden><i id="cubuk"></i></div>
+  <div id="durum" role="status">Hazırlanıyor</div>
+  <div class="dugmeler" id="dugmeler" hidden><button id="basla">Oyna</button><button id="kur" class="ikinci" hidden>Telefona kur</button></div>
+  <div id="ipucu"></div>
+  <div id="hata" role="alert"></div>
+  <button id="yenile" hidden>Yeniden dene</button>
+  <a id="lisans" href="lisanslar.html">Lisanslar</a>
+</div>
+<div class="perde" id="cevir">
+  <svg viewBox="0 0 76 76" fill="none" stroke="#ffc85a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="30" width="60" height="34" rx="6"/><path d="M22 18a22 22 0 0 1 32 0M54 8v10H44"/></svg>
+  <div>Telefonu yan çevir</div>
+  <div class="kucuk">Ekran dönmüyorsa dönme kilidini kapat</div>
+</div>
+<div class="perde" id="durdu" role="alert" hidden>
+  <h1>Mahalle</h1>
+  <div id="neden"></div>
+  <button id="tekrar">Yeniden aç</button>
+</div>
+<script>
+  // Unity 6000.7 dokunma olayinda "SuspendError" veriyor (JSPI). WebGL2'de gerekmiyor: silinince motor kendi yedegini kullanir.
+  try { delete WebAssembly.promising; delete WebAssembly.Suspending; } catch (e) {}
+  const AYAR = { companyName: "Mahalle", productName: "Mahalle", productVersion: "0.1.0" };
+  const $ = i => document.getElementById(i), tuval = $("oyun"), bekle = ms => new Promise(r => setTimeout(r, ms));
+  for (const o of ["gesturestart", "gesturechange", "contextmenu", "selectstart", "dblclick"]) document.addEventListener(o, e => e.preventDefault(), { passive: false });
+  document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+  let durdu = false; const hata = m => { if (!$("hata")) return durdur(m); durdu = true; $("hata").textContent = m; $("durum").textContent = ""; $("ipucu").textContent = ""; $("dugmeler").hidden = true; $("yenile").hidden = false; };
+  $("yenile").onclick = () => location.reload();
+
+  // Telefonun bellegi yetmezse Safari sayfayi kapatip kendisi yeniden acar. Oyle olduysa oyun bir kademe hafif acilir.
+  let hafif = 0;
+  try {
+    hafif = +(localStorage.mahalleHafif || 0);
+    if (sessionStorage.mahalleAcik) { hafif = Math.min(2, hafif + 1); localStorage.mahalleHafif = hafif; }
+    sessionStorage.removeItem("mahalleAcik");
+    const s = new URL(location.href); if (hafif > 0) s.searchParams.set("hafif", hafif); else s.searchParams.delete("hafif"); history.replaceState(null, "", s);
+  } catch (e) {}
+
+  // iz: indirme bitip oyun acilirken konur, 45 saniye sonra ya da sayfa arkaya gecince silinir (telefon arkadaki sayfayi kendisi bosaltabilir, o cokme sayilmaz)
+  let izli = false, basladi = false, gorundu = 0; const iz = () => { if (document.visibilityState === "visible") gorundu = performance.now(); try { if (izli && document.visibilityState === "visible") sessionStorage.mahalleAcik = "1"; else sessionStorage.removeItem("mahalleAcik"); } catch (e) {} };
+  document.addEventListener("visibilitychange", iz); addEventListener("pagehide", () => { izli = false; iz(); });
+  const durdur = (m, hafiflet) => { if (durdu) return; durdu = true; izli = false; iz(); if (hafiflet) try { localStorage.mahalleHafif = Math.min(2, hafif + 1); } catch (e) {} $("neden").textContent = m; $("durdu").hidden = false; };
+  $("tekrar").onclick = () => location.reload();
+
+  // ses: Safari sesi ancak parmak ekrandan kalkarken actirir, uygulama degistirip donunce de kesik birakabilir. Sayfa arkadayken ses susar.
+  const sesler = [], Ses = window.AudioContext || window.webkitAudioContext;
+  if (Ses) {
+    window.AudioContext = class extends Ses { constructor(...a) { super(...a); sesler.push(this); } };
+    const sesAc = () => { for (const s of sesler) if (s.state !== "running" && s.state !== "closed") s.resume().catch(() => {}); };
+    for (const o of ["touchend", "click", "keydown"]) addEventListener(o, sesAc, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sesAc(); else for (const s of sesler) if (s.state === "running") s.suspend().catch(() => {}); });
+    // motor her karede her sesin yerini ve siddetini yazar; tarayici yazilanlari siraya koyar, ses kapaliyken sira hic bosalmaz: oyun agirlasir, bellek dolar. Yazmadan once sira bosaltilir.
+    const P = window.AudioParam && AudioParam.prototype, D = P && Object.getOwnPropertyDescriptor(P, "value");
+    if (D && D.set && D.configurable && P.cancelScheduledValues) Object.defineProperty(P, "value", { ...D, set(v) { this.cancelScheduledValues(0); D.set.call(this, v); } });
+  }
+
+  // ---- indirme: oyun 10 MB'lik parcalar halinde iner, telefonda saklanir, ikinci aciliste yeniden inmez
+  let inen = 0, toplam = 1, hazir = 0;
+  const MB = b => (b / 1048576).toFixed(0);
+  const goster = () => { const o = Math.min(1, inen / toplam); if (o === 1 && !izli && !basladi) { izli = true; iz(); } if (durdu || !$("cubuk")) return; $("cubuk").style.width = (o * 88 + hazir * 12) + "%"; $("durum").textContent = o < 1 ? "İndiriliyor: " + MB(inen) + " / " + MB(toplam) + " MB" : "Mahalle hazırlanıyor"; };
+  const say = n => { inen += n; goster(); };
+
+  async function parcaAl(depo, p) {
+    const u = new URL(p.ad, location.href).href;
+    if (depo) try { const r = await depo.match(u); if (r) { const b = new Uint8Array(await r.arrayBuffer()); if (b.length === p.boy) { say(p.boy); return b; } await depo.delete(u); } } catch (e) {}
+    for (let d = 0; ; d++) {
+      let n = 0;
+      try {
+        const r = await fetch(u); if (!r.ok) throw new Error(r.status); const b = new Uint8Array(p.boy), o = r.body.getReader();
+        for (;;) { const { done, value } = await o.read(); if (done) break; if (n + value.length > p.boy) throw new Error("fazla"); b.set(value, n); n += value.length; say(value.length); }
+        if (n !== p.boy) throw new Error("eksik"); if (depo) await depo.put(u, new Response(b, { headers: { "Content-Type": "application/octet-stream" } })).catch(() => {}); return b;
+      } catch (e) { say(-n); if (d >= 5) throw e; await bekle(600 * 2 ** d); }
+    }
+  }
+  /** Parcalari sirayla verir, en cok uc tanesini onden indirir; gzip'i acar */
+  function akis(depo, d) {
+    const is = []; let i = 0, sonraki = 0; const basla = () => { while (sonraki < d.parcalar.length && sonraki < i + 3) { const q = parcaAl(depo, d.parcalar[sonraki]); q.catch(() => {}); is[sonraki++] = q; } }; basla();
+    return new ReadableStream({ async pull(c) { if (i >= d.parcalar.length) return c.close(); try { const b = await is[i]; is[i++] = null; basla(); c.enqueue(b); } catch (e) { c.error(e); } } }, { highWaterMark: 1 }).pipeThrough(new DecompressionStream("gzip"));
+  }
+  const adres = async (a, tur) => URL.createObjectURL(new Blob([await new Response(a).arrayBuffer()], { type: tur }));
+  const betik = u => new Promise((r, x) => { const s = document.createElement("script"); s.src = u; s.onload = r; s.onerror = () => x(new Error("betik")); document.body.appendChild(s); });
+
+  // Oyun telefonda yoksa indirme kendiliginden baslamaz: once ilk ekran. iPhone'da ana ekrana eklenen oyunun deposu Safari'ninkinden ayri olabilir, o yuzden kurmak indirmeden once anlatilir.
+  let kurma = null; addEventListener("beforeinstallprompt", e => { e.preventDefault(); kurma = e; $("kur").hidden = false; });
+  const paylas = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9H5v12h14V9h-3M12 15V2M8 6l4-4 4 4"/></svg>';
+  const ilkEkran = boy => new Promise(r => {
+    $("durum").textContent = "Wi-Fi ile aç: ilk seferde " + MB(boy) + " MB iner, sonra telefonda kalır"; $("dugmeler").hidden = false;
+    if (uygulamaIci) $("ipucu").textContent = "Bu pencere küçük geliyor. Sağ üstteki menüden \"Tarayıcıda aç\"ı seçersen oyun daha rahat çalışır.";
+    else if (iphone) { $("ipucu").innerHTML = "Tam ekran için önce telefona kur:<br>Safari'de <b>Paylaş</b> " + paylas + "ve <b>Ana Ekrana Ekle</b>, sonra oyunu simgesinden aç."; $("basla").textContent = "Burada oyna"; }
+    else if (!parmak) $("ipucu").textContent = "Bu sürüm telefon için hazırlandı. Bilgisayarda da açılır, tuşlara fareyle basılır.";
+    $("basla").onclick = () => { $("dugmeler").hidden = true; $("ipucu").textContent = ""; r(); };
+    $("kur").onclick = async () => { const k = kurma; if (!k) return; kurma = null; k.prompt(); const c = await k.userChoice; $("kur").hidden = true; if (c.outcome === "accepted") $("ipucu").textContent = "Kuruldu. Oyunu ana ekrandaki simgesinden aç."; };
+  });
+  // indirme ve oyun sirasinda telefon ekranini kapatmasin: iPhone ekrani kapaninca indirme de durur
+  const uyanik = () => { if (document.visibilityState === "visible") navigator.wakeLock?.request("screen").catch(() => {}); };
+
+  async function ac() {
+    let l; try { l = await (await fetch("oyun.json", { cache: "no-cache" })).json(); } catch (e) { return hata("Oyun dosyalarına ulaşılamadı. İnternetini kontrol edip yeniden dene."); }
+    const hepsi = Object.values(l.dosya).flatMap(d => d.parcalar); toplam = hepsi.reduce((t, p) => t + p.boy, 0);
+    let depo = null, duran = 0; try { depo = await caches.open("mahalle"); const kalan = new Map(hepsi.map(p => [new URL(p.ad, location.href).href, p.boy])); for (const r of await depo.keys()) if (kalan.has(r.url)) duran += kalan.get(r.url); else await depo.delete(r); } catch (e) {}
+    if (!uygulama && toplam - duran > 20e6) await ilkEkran(toplam - duran);
+    uyanik(); document.addEventListener("visibilitychange", uyanik); navigator.storage?.persist?.().catch(() => {}); $("yol").hidden = false; goster();
+    const veri = new URL("oyun.data", location.href).href, asil = window.fetch.bind(window); let u;
+    try {
+      const kod = adres(akis(depo, l.dosya.kod), "application/wasm"), cerceve = adres(akis(depo, l.dosya.cerceve), "text/javascript"), data = akis(depo, l.dosya.veri); kod.catch(() => {}); cerceve.catch(() => {});
+      // motor veriyi bu adresten ister; dogrudan acilan akis verilir, boylece ikinci bir kopya bellekte durmaz
+      window.fetch = (a, o) => (typeof a === "string" ? a : a && a.url) === veri ? Promise.resolve(new Response(data, { headers: { "Content-Length": String(l.dosya.veri.boy), "Content-Type": "application/octet-stream" } })) : asil(a, o);
+      await betik(l.yukleyici);
+      u = await createUnityInstance(tuval, { ...AYAR, dataUrl: veri, frameworkUrl: await cerceve, codeUrl: await kod, streamingAssetsUrl: "StreamingAssets", cacheControl: () => "no-store",
+        matchWebGLToCanvasSize: true, devicePixelRatio: Math.min(window.devicePixelRatio || 1, hafif > 0 ? 1.5 : 2),
+        webglContextAttributes: { powerPreference: "high-performance", alpha: false, antialias: false, preserveDrawingBuffer: false },
+        errorHandler: m => { console.error(m); if (basladi && /memory|abort|unreachable|out of bounds|table index/i.test(m)) durdur("Oyun durdu. Diğer uygulamaları kapatıp yeniden aç.", /memory/i.test(m)); return true; },
+        showBanner: (m, t) => { if (t === "error") hata("Oyun açılamadı. Sayfayı yenileyip yeniden dene."); (t === "error" ? console.error : console.warn)(m); } }, p => { hazir = Math.max(0, (p - .9) * 10); goster(); });
+    } catch (e) { console.error(e); return hata(inen < toplam ? "İndirme yarıda kaldı. İnternetini kontrol edip yeniden dene; inen kısım boşa gitmez." : "Oyun açılamadı. Diğer uygulamaları ve sekmeleri kapatıp yeniden dene."); }
+    window.oyun = u; basladi = true; document.body.classList.add("oyunda"); $("yukleme").classList.add("git"); setTimeout(() => $("yukleme")?.remove(), 700); setTimeout(() => { izli = false; iz(); }, 45000);
+  }
+  tuval.addEventListener("webglcontextlost", () => { const on = document.visibilityState === "visible" && performance.now() - gorundu > 4000; durdur(on ? "Telefonun belleği doldu. Diğer uygulamaları kapatıp yeniden aç." : "Telefon oyunu arka planda kapattı.", on); });
+
+  // ---- tam ekran
+  const uygulama = matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone === true, iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1, parmak = matchMedia("(pointer: coarse)").matches, uygulamaIci = /Instagram|FBAN|FBAV|FB_IAB|Snapchat|musical_ly|BytedanceWebview|Twitter|Line\//i.test(navigator.userAgent);
+  if (!uygulama && parmak && document.documentElement.requestFullscreen) addEventListener("touchend", e => { if ((basladi || e.target.id === "basla") && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); });
+
+  let eksik = ""; if (!document.createElement("canvas").getContext("webgl2") || typeof DecompressionStream === "undefined") eksik = iphone ? "Oyun için iOS 16.4 veya üstü gerekiyor. Ayarlar, Genel, Yazılım Güncelleme'den güncelleyebilirsin." : "Bu tarayıcı oyunu açamıyor. Tarayıcını güncelle veya Chrome ile dene.";
+  if (eksik) { hata(eksik); $("yenile").hidden = true; } else ac();
+</script>
+</body>
+</html>
