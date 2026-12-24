@@ -44,6 +44,7 @@
   #ipucu svg { width: 19px; height: 19px; vertical-align: -3px; margin: 0 5px 0 1px; }
   .kucuk { font-size: 14px; opacity: .85; }
   #lisans { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); color: #ffffffd0; font-size: 13px; padding: 10px; }
+  #iz { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); max-width: 62vw; text-align: left; font-size: 12px; padding: 10px 0; opacity: .8; }
   #durdu { z-index: 6; }
   #cevir { display: none; background: #0b0f15; z-index: 5; font-size: 20px; }
   #cevir svg { width: 76px; height: 76px; }
@@ -60,6 +61,7 @@
   <div id="ipucu"></div>
   <div id="hata" role="alert"></div>
   <button id="yenile" hidden>Yeniden dene</button>
+  <div id="iz" hidden></div>
   <a id="lisans" href="lisanslar.html">Lisanslar</a>
 </div>
 <div class="perde" id="cevir">
@@ -82,19 +84,15 @@
   let durdu = false; const hata = m => { if (!$("hata")) return durdur(m); durdu = true; $("hata").textContent = m; $("durum").textContent = ""; $("ipucu").textContent = ""; $("dugmeler").hidden = true; $("yenile").hidden = false; };
   $("yenile").onclick = () => location.reload();
 
-  // Telefonun bellegi yetmezse Safari sayfayi kapatip kendisi yeniden acar. Oyle olduysa oyun bir kademe hafif acilir.
-  let hafif = 0;
-  try {
-    hafif = +(localStorage.mahalleHafif || 0);
-    if (sessionStorage.mahalleAcik) { hafif = Math.min(2, hafif + 1); localStorage.mahalleHafif = hafif; }
-    sessionStorage.removeItem("mahalleAcik");
-    const s = new URL(location.href); if (hafif > 0) s.searchParams.set("hafif", hafif); else s.searchParams.delete("hafif"); history.replaceState(null, "", s);
-  } catch (e) {}
-
-  // iz: indirme bitip oyun acilirken konur, 45 saniye sonra ya da sayfa arkaya gecince silinir (telefon arkadaki sayfayi kendisi bosaltabilir, o cokme sayilmaz)
-  let izli = false, basladi = false, gorundu = 0; const iz = () => { if (document.visibilityState === "visible") gorundu = performance.now(); try { if (izli && document.visibilityState === "visible") sessionStorage.mahalleAcik = "1"; else sessionStorage.removeItem("mahalleAcik"); } catch (e) {} };
-  document.addEventListener("visibilitychange", iz); addEventListener("pagehide", () => { izli = false; iz(); });
-  const durdur = (m, hafiflet) => { if (durdu) return; durdu = true; izli = false; iz(); if (hafiflet) try { localStorage.mahalleHafif = Math.min(2, hafif + 1); } catch (e) {} $("neden").textContent = m; $("durdu").hidden = false; };
+  // Kapanma izi: telefonun bellegi yetmezse Safari sayfayi haber vermeden kapatip kendisi yeniden acar. Oyunun nereye kadar geldigi yazilir; oyle kapandiysa
+  // oyun kendiliginden baslamaz (ust uste kapaninca Safari "tekrar tekrar sorun olustu" sayfasinda kalir), bir kademe hafif acilir ve iz ekranda gosterilir.
+  const bas = performance.now(); let hafif = 0, once = null, asama = "", basladi = false, gorundu = 0, bellek = null; try { once = JSON.parse(localStorage.mahalleIz || "null"); } catch (e) {}
+  const coktu = !!(once && once.acik); let kez = coktu ? (once.n || 0) + 1 : 0;
+  const yaz = acik => { try { localStorage.mahalleIz = JSON.stringify({ acik: !!(acik && asama && !durdu), as: asama, sn: Math.round((performance.now() - bas) / 100) / 10, mb: bellek ? Math.round(bellek.buffer.byteLength / 1048576) : 0, h: hafif, n: kez }); } catch (e) {} };
+  const isaret = a => { asama = a; yaz(document.visibilityState === "visible"); };
+  document.addEventListener("visibilitychange", () => { const on = document.visibilityState === "visible"; if (on) gorundu = performance.now(); yaz(on); }); addEventListener("pagehide", () => yaz(false));
+  const hafiflet = n => { hafif = n; try { localStorage.mahalleHafif = n; const u = new URL(location.href); if (n > 0) u.searchParams.set("hafif", n); else u.searchParams.delete("hafif"); history.replaceState(null, "", u); } catch (e) {} };
+  const durdur = (m, sade) => { if (durdu) return; durdu = true; yaz(false); if (sade) try { localStorage.mahalleHafif = Math.min(2, hafif + 1); } catch (e) {} $("neden").textContent = m; $("durdu").hidden = false; };
   $("tekrar").onclick = () => location.reload();
 
   // ses: Safari sesi ancak parmak ekrandan kalkarken actirir, uygulama degistirip donunce de kesik birakabilir. Sayfa arkadayken ses susar.
@@ -109,38 +107,41 @@
     if (D && D.set && D.configurable && P.cancelScheduledValues) Object.defineProperty(P, "value", { ...D, set(v) { this.cancelScheduledValues(0); D.set.call(this, v); } });
   }
 
-  // ---- indirme: oyun 10 MB'lik parcalar halinde iner, telefonda saklanir, ikinci aciliste yeniden inmez
-  let inen = 0, toplam = 1, hazir = 0;
-  const MB = b => (b / 1048576).toFixed(0);
-  const goster = () => { const o = Math.min(1, inen / toplam); if (o === 1 && !izli && !basladi) { izli = true; iz(); } if (durdu || !$("cubuk")) return; $("cubuk").style.width = (o * 88 + hazir * 12) + "%"; $("durum").textContent = o < 1 ? "İndiriliyor: " + MB(inen) + " / " + MB(toplam) + " MB" : "Mahalle hazırlanıyor"; };
-  const say = n => { inen += n; goster(); };
+  // ---- indirme: oyun 10 MB'lik parcalar halinde iner ve telefonda saklanir, ikinci aciliste yeniden inmez. Once hepsi iner, sonra kod, en son veri hazirlanir: hicbiri bellekte ust uste binmez
+  let inen = 0, toplam = 1, hazir = 0, depo = null; const elde = new Map(), adresi = p => new URL(p.ad, location.href).href, MB = b => (b / 1048576).toFixed(0);
+  const goster = () => { if (durdu || !$("cubuk")) return; const o = Math.min(1, inen / toplam); $("cubuk").style.width = (o * 80 + hazir * 20) + "%"; $("durum").textContent = o < 1 ? "İndiriliyor: " + MB(inen) + " / " + MB(toplam) + " MB" : "Mahalle hazırlanıyor"; };
+  const hazirla = x => { hazir = Math.max(hazir, x); goster(); }, say = n => { inen += n; goster(); };
 
-  async function parcaAl(depo, p) {
-    const u = new URL(p.ad, location.href).href;
-    if (depo) try { const r = await depo.match(u); if (r) { const b = new Uint8Array(await r.arrayBuffer()); if (b.length === p.boy) { say(p.boy); return b; } await depo.delete(u); } } catch (e) {}
+  async function getir(p) {
     for (let d = 0; ; d++) {
       let n = 0;
       try {
-        const r = await fetch(u); if (!r.ok) throw new Error(r.status); const b = new Uint8Array(p.boy), o = r.body.getReader();
+        const r = await fetch(adresi(p)); if (!r.ok) throw new Error(r.status); const b = new Uint8Array(p.boy), o = r.body.getReader();
         for (;;) { const { done, value } = await o.read(); if (done) break; if (n + value.length > p.boy) throw new Error("fazla"); b.set(value, n); n += value.length; say(value.length); }
-        if (n !== p.boy) throw new Error("eksik"); if (depo) await depo.put(u, new Response(b, { headers: { "Content-Type": "application/octet-stream" } })).catch(() => {}); return b;
+        if (n !== p.boy) throw new Error("eksik"); return b;
       } catch (e) { say(-n); if (d >= 5) throw e; await bekle(600 * 2 ** d); }
     }
   }
-  /** Parcalari sirayla verir, en cok uc tanesini onden indirir; gzip'i acar */
-  function akis(depo, d) {
-    const is = []; let i = 0, sonraki = 0; const basla = () => { while (sonraki < d.parcalar.length && sonraki < i + 3) { const q = parcaAl(depo, d.parcalar[sonraki]); q.catch(() => {}); is[sonraki++] = q; } }; basla();
-    return new ReadableStream({ async pull(c) { if (i >= d.parcalar.length) return c.close(); try { const b = await is[i]; is[i++] = null; basla(); c.enqueue(b); } catch (e) { c.error(e); } } }, { highWaterMark: 1 }).pipeThrough(new DecompressionStream("gzip"));
+  /** Eksik parcalari ucer ucer indirip telefona yazar; yazilamayan parca bellekte kalir */
+  async function indir(l) {
+    const is = l.slice(), isci = async () => { for (let p; p = is.shift();) { const b = await getir(p); try { await depo.put(adresi(p), new Response(b, { headers: { "Content-Type": "application/octet-stream" } })); } catch (e) { elde.set(adresi(p), b); } } };
+    await Promise.all([isci(), isci(), isci()]);
   }
-  const adres = async (a, tur) => URL.createObjectURL(new Blob([await new Response(a).arrayBuffer()], { type: tur }));
+  /** Bir dosyanin parcalarini sirayla okur ve gzip'i acar */
+  function akis(d) {
+    let i = 0, o = null; const ac = async p => { const u = adresi(p), r = elde.has(u) ? null : depo && await depo.match(u); return (r || new Response(elde.get(u) || await getir(p))).body.getReader(); };
+    return new ReadableStream({ async pull(c) { try { for (;;) { if (!o) { if (i >= d.parcalar.length) return c.close(); o = await ac(d.parcalar[i++]); } const { done, value } = await o.read(); if (!done) return c.enqueue(value); o = null; } } catch (e) { c.error(e); } } }, { highWaterMark: 1 }).pipeThrough(new DecompressionStream("gzip"));
+  }
+  const acik = d => new Response(akis(d), { headers: { "Content-Length": String(d.boy), "Content-Type": "application/octet-stream" } });
   const betik = u => new Promise((r, x) => { const s = document.createElement("script"); s.src = u; s.onload = r; s.onerror = () => x(new Error("betik")); document.body.appendChild(s); });
 
   // Oyun telefonda yoksa indirme kendiliginden baslamaz: once ilk ekran. iPhone'da ana ekrana eklenen oyunun deposu Safari'ninkinden ayri olabilir, o yuzden kurmak indirmeden once anlatilir.
   let kurma = null; addEventListener("beforeinstallprompt", e => { e.preventDefault(); kurma = e; $("kur").hidden = false; });
   const paylas = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9H5v12h14V9h-3M12 15V2M8 6l4-4 4 4"/></svg>';
   const ilkEkran = boy => new Promise(r => {
-    $("durum").textContent = "Wi-Fi ile aç: ilk seferde " + MB(boy) + " MB iner, sonra telefonda kalır"; $("dugmeler").hidden = false;
-    if (uygulamaIci) $("ipucu").textContent = "Bu pencere küçük geliyor. Sağ üstteki menüden \"Tarayıcıda aç\"ı seçersen oyun daha rahat çalışır.";
+    $("durum").textContent = boy > 20e6 ? "Wi-Fi ile aç: ilk seferde " + MB(boy) + " MB iner, sonra telefonda kalır" : "Oyun hazır"; $("dugmeler").hidden = false;
+    if (coktu) $("ipucu").textContent = kez > 2 ? "Oyun bu telefonda açılamıyor. Bu ekranın görüntüsünü linki aldığın kişiye gönder." : "Telefonun belleği yetmedi, Safari oyunu kapattı. Diğer uygulamaları kapat; oyun şimdi daha hafif açılacak.";
+    else if (uygulamaIci) $("ipucu").textContent = "Bu pencere küçük geliyor. Sağ üstteki menüden \"Tarayıcıda aç\"ı seçersen oyun daha rahat çalışır.";
     else if (iphone) { $("ipucu").innerHTML = "Tam ekran için önce telefona kur:<br>Safari'de <b>Paylaş</b> " + paylas + "ve <b>Ana Ekrana Ekle</b>, sonra oyunu simgesinden aç."; $("basla").textContent = "Burada oyna"; }
     else if (!parmak) $("ipucu").textContent = "Bu sürüm telefon için hazırlandı. Bilgisayarda da açılır, tuşlara fareyle basılır.";
     $("basla").onclick = () => { $("dugmeler").hidden = true; $("ipucu").textContent = ""; r(); };
@@ -151,23 +152,34 @@
 
   async function ac() {
     let l; try { l = await (await fetch("oyun.json", { cache: "no-cache" })).json(); } catch (e) { return hata("Oyun dosyalarına ulaşılamadı. İnternetini kontrol edip yeniden dene."); }
-    const hepsi = Object.values(l.dosya).flatMap(d => d.parcalar); toplam = hepsi.reduce((t, p) => t + p.boy, 0);
-    let depo = null, duran = 0; try { depo = await caches.open("mahalle"); const kalan = new Map(hepsi.map(p => [new URL(p.ad, location.href).href, p.boy])); for (const r of await depo.keys()) if (kalan.has(r.url)) duran += kalan.get(r.url); else await depo.delete(r); } catch (e) {}
-    if (!uygulama && toplam - duran > 20e6) await ilkEkran(toplam - duran);
+    const ag = l.ag || [], hepsi = [...Object.values(l.dosya), ...ag].flatMap(d => d.parcalar), surum = hepsi[0].ad + hepsi.length; toplam = hepsi.reduce((t, p) => t + p.boy, 0);
+    let kalan = hepsi; try { depo = await caches.open("mahalle"); const var_ = new Set((await depo.keys()).map(r => r.url)), gerek = new Set(hepsi.map(adresi)); for (const u of var_) if (!gerek.has(u)) await depo.delete(u); kalan = hepsi.filter(p => !var_.has(adresi(p))); } catch (e) { depo = null; }
+    const eksikBoy = kalan.reduce((t, p) => t + p.boy, 0); if (depo) inen = toplam - eksikBoy;
+    let eskiHafif = 0; try { if (localStorage.mahalleSurum === surum) eskiHafif = +(localStorage.mahalleHafif || 0); else { localStorage.mahalleSurum = surum; kez = Math.min(kez, 1); } } catch (e) {} hafiflet(Math.min(2, eskiHafif + (coktu ? 1 : 0)));
+    if (coktu) { $("iz").hidden = false; $("iz").textContent = `iz: ${once.as} · ${once.sn} sn · ${once.mb} MB · h${once.h} · ${kez}. kez · ${(navigator.userAgent.match(/Version\/[\d.]+/) || navigator.userAgent.match(/OS [\d_]+/) || ["?"])[0]}${uygulama ? " simge" : ""} · ${screen.width}x${screen.height}@${devicePixelRatio}`; }
+    if (coktu || !uygulama && eksikBoy > 20e6) await ilkEkran(eksikBoy);
     uyanik(); document.addEventListener("visibilitychange", uyanik); navigator.storage?.persist?.().catch(() => {}); $("yol").hidden = false; goster();
-    const veri = new URL("oyun.data", location.href).href, asil = window.fetch.bind(window); let u;
+    const veri = new URL("oyun.data", location.href).href, kodu = new URL("oyun.wasm", location.href).href, asil = window.fetch.bind(window); let u, kuruldu, bitti; const kurulum = new Promise(r => kuruldu = r), agBitti = new Promise(r => bitti = r);
     try {
-      const kod = adres(akis(depo, l.dosya.kod), "application/wasm"), cerceve = adres(akis(depo, l.dosya.cerceve), "text/javascript"), data = akis(depo, l.dosya.veri); kod.catch(() => {}); cerceve.catch(() => {});
-      // motor veriyi bu adresten ister; dogrudan acilan akis verilir, boylece ikinci bir kopya bellekte durmaz
-      window.fetch = (a, o) => (typeof a === "string" ? a : a && a.url) === veri ? Promise.resolve(new Response(data, { headers: { "Content-Length": String(l.dosya.veri.boy), "Content-Type": "application/octet-stream" } })) : asil(a, o);
+      if (depo && kalan.length) { isaret("indirme"); await indir(kalan); }
+      isaret("kod"); let modul = await WebAssembly.compile(await new Response(akis(l.dosya.kod)).arrayBuffer()); hazirla(.2);
+      const cerceve = URL.createObjectURL(new Blob([await new Response(akis(l.dosya.cerceve)).arrayBuffer()], { type: "text/javascript" }));
+      WebAssembly.instantiateStreaming = async (_, ithal) => { const module = modul, instance = await WebAssembly.instantiate(module, ithal); modul = null; bellek = Object.values(instance.exports).find(x => x instanceof WebAssembly.Memory) || null; kuruldu(); return { module, instance }; };
+      // motor dosyalarini bu adreslerden ister: kod zaten hazir, veri kod kurulduktan sonra, harita parcalari istendikce verilir
+      window.fetch = (a, o) => {
+        const y = String(typeof a === "string" ? a : a && a.url || a); if (y === kodu) return Promise.resolve(new Response("")); if (y === veri) return kurulum.then(() => { isaret("veri"); hazirla(.3); return acik(l.dosya.veri); });
+        const m = /\/ag-(\d+|bitti)\.bin$/.exec(y); if (!m) return asil(a, o); if (m[1] === "bitti") { bitti(); return Promise.resolve(new Response("1")); } isaret("harita " + (+m[1] + 1) + "/" + ag.length); hazirla(.6 + .4 * m[1] / ag.length); return Promise.resolve(acik(ag[+m[1]]));
+      };
       await betik(l.yukleyici);
-      u = await createUnityInstance(tuval, { ...AYAR, dataUrl: veri, frameworkUrl: await cerceve, codeUrl: await kod, streamingAssetsUrl: "StreamingAssets", cacheControl: () => "no-store",
+      u = await createUnityInstance(tuval, { ...AYAR, dataUrl: veri, frameworkUrl: cerceve, codeUrl: kodu, streamingAssetsUrl: "StreamingAssets", cacheControl: () => "no-store",
         matchWebGLToCanvasSize: true, devicePixelRatio: Math.min(window.devicePixelRatio || 1, hafif > 0 ? 1.5 : 2),
         webglContextAttributes: { powerPreference: "high-performance", alpha: false, antialias: false, preserveDrawingBuffer: false },
-        errorHandler: m => { console.error(m); if (basladi && /memory|abort|unreachable|out of bounds|table index/i.test(m)) durdur("Oyun durdu. Diğer uygulamaları kapatıp yeniden aç.", /memory/i.test(m)); return true; },
-        showBanner: (m, t) => { if (t === "error") hata("Oyun açılamadı. Sayfayı yenileyip yeniden dene."); (t === "error" ? console.error : console.warn)(m); } }, p => { hazir = Math.max(0, (p - .9) * 10); goster(); });
-    } catch (e) { console.error(e); return hata(inen < toplam ? "İndirme yarıda kaldı. İnternetini kontrol edip yeniden dene; inen kısım boşa gitmez." : "Oyun açılamadı. Diğer uygulamaları ve sekmeleri kapatıp yeniden dene."); }
-    window.oyun = u; basladi = true; document.body.classList.add("oyunda"); $("yukleme").classList.add("git"); setTimeout(() => $("yukleme")?.remove(), 700); setTimeout(() => { izli = false; iz(); }, 45000);
+        errorHandler: m => { console.error(m); if (/memory|abort|unreachable|out of bounds|table index/i.test(m)) durdur(basladi ? "Oyun durdu. Diğer uygulamaları kapatıp yeniden aç." : "Oyun açılamadı, telefonun belleği yetmedi. Diğer uygulamaları kapatıp yeniden aç.", !basladi || /memory/i.test(m)); return true; },
+        showBanner: (m, t) => { if (t === "error") hata("Oyun açılamadı. Sayfayı yenileyip yeniden dene."); (t === "error" ? console.error : console.warn)(m); } }, p => { if (p >= .9) { if (asama === "veri") isaret("sahne"); hazirla(.35 + (p - .9) * 2); } });
+      if (ag.length) await Promise.race([agBitti, bekle(90000)]);
+    } catch (e) { console.error(e); if (durdu) return; const inmedi = inen < toplam; isaret(""); return hata(inmedi ? "İndirme yarıda kaldı. İnternetini kontrol edip yeniden dene; inen kısım boşa gitmez." : "Oyun açılamadı. Diğer uygulamaları ve sekmeleri kapatıp yeniden dene."); }
+    if (durdu) return; window.oyun = u; basladi = true; isaret("oyun"); document.body.classList.add("oyunda"); $("yukleme").classList.add("git"); setTimeout(() => $("yukleme")?.remove(), 700);
+    setInterval(() => { if (document.visibilityState !== "visible" || durdu) return; if (performance.now() - gorundu > 60000) kez = 0; yaz(true); }, 5000); setTimeout(() => { if (!durdu) { kez = 0; yaz(document.visibilityState === "visible"); } }, 60000);
   }
   tuval.addEventListener("webglcontextlost", () => { const on = document.visibilityState === "visible" && performance.now() - gorundu > 4000; durdur(on ? "Telefonun belleği doldu. Diğer uygulamaları kapatıp yeniden aç." : "Telefon oyunu arka planda kapattı.", on); });
 
