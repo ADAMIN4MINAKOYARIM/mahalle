@@ -81,13 +81,20 @@
   const $ = i => document.getElementById(i), tuval = $("oyun"), bekle = ms => new Promise(r => setTimeout(r, ms));
   for (const o of ["gesturestart", "gesturechange", "contextmenu", "selectstart", "dblclick"]) document.addEventListener(o, e => e.preventDefault(), { passive: false });
   document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+  // iPhone'da her ucgenin son kosesinden okunan sabit deger ("flat") icin tarayici her cizimde dizinleri yeniden yaziyor ve yeni bellek ayiriyordu: ilk karede 700 MB'tan fazla, sayfa kapaniyordu.
+  // Ilk koseden okutulunca buna gerek kalmaz. Haritada bir ucgenin uc kosesi de ayni degeri tasir, goruntu degismez. Eski tarayicida eklenti yoksa deger duz gecirilir.
+  const asilAl = tuval.getContext; tuval.getContext = function (...a) {
+    const g = asilAl.apply(this, a); if (!g || a[0] !== "webgl2" || g.mahalle) return g; g.mahalle = 1; const e = g.getExtension("WEBGL_provoking_vertex");
+    if (e) e.provokingVertexWEBGL(e.FIRST_VERTEX_CONVENTION_WEBGL); else { const k = g.shaderSource; g.shaderSource = (h, m) => k.call(g, h, m.replace(/\bflat\s+((?:in|out)\s+(?:(?:highp|mediump|lowp)\s+)?(?:float|vec[234])\b)/g, "$1")); }
+    return g;
+  };
   let durdu = false; const hata = m => { if (!$("hata")) return durdur(m); durdu = true; $("hata").textContent = m; $("durum").textContent = ""; $("ipucu").textContent = ""; $("dugmeler").hidden = true; $("yenile").hidden = false; };
   $("yenile").onclick = () => location.reload();
 
   // Kapanma izi: telefonun bellegi yetmezse Safari sayfayi haber vermeden kapatip kendisi yeniden acar. Oyunun nereye kadar geldigi yazilir; oyle kapandiysa
   // oyun kendiliginden baslamaz (ust uste kapaninca Safari "tekrar tekrar sorun olustu" sayfasinda kalir), bir kademe hafif acilir ve iz ekranda gosterilir.
   const bas = performance.now(); let hafif = 0, once = null, asama = "", basladi = false, gorundu = 0, bellek = null; try { once = JSON.parse(localStorage.mahalleIz || "null"); } catch (e) {}
-  const coktu = !!(once && once.acik); let kez = coktu ? (once.n || 0) + 1 : 0;
+  const coktu = !!(once && once.acik); let kez = coktu ? (once.n || 0) + 1 : 0, izler = []; try { izler = JSON.parse(localStorage.mahalleIzler || "[]"); if (coktu) { izler.unshift(`${once.as} ${once.sn}sn h${once.h}`); izler.length = Math.min(4, izler.length); localStorage.mahalleIzler = JSON.stringify(izler); } } catch (e) {}
   const yaz = acik => { try { localStorage.mahalleIz = JSON.stringify({ acik: !!(acik && asama && !durdu), as: asama, sn: Math.round((performance.now() - bas) / 100) / 10, mb: bellek ? Math.round(bellek.buffer.byteLength / 1048576) : 0, h: hafif, n: kez }); } catch (e) {} };
   const isaret = a => { asama = a; yaz(document.visibilityState === "visible"); };
   document.addEventListener("visibilitychange", () => { const on = document.visibilityState === "visible"; if (on) gorundu = performance.now(); yaz(on); }); addEventListener("pagehide", () => yaz(false));
@@ -145,9 +152,10 @@
   // Oyun telefonda yoksa indirme kendiliginden baslamaz: once ilk ekran. iPhone'da ana ekrana eklenen oyunun deposu Safari'ninkinden ayri olabilir, o yuzden kurmak indirmeden once anlatilir.
   let kurma = null; addEventListener("beforeinstallprompt", e => { e.preventDefault(); kurma = e; $("kur").hidden = false; });
   const paylas = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9H5v12h14V9h-3M12 15V2M8 6l4-4 4 4"/></svg>';
-  const ilkEkran = boy => new Promise(r => {
+  const ilkEkran = (boy, yeni) => new Promise(r => {
     $("durum").textContent = boy > 20e6 ? "Wi-Fi ile aç: ilk seferde " + MB(boy) + " MB iner, sonra telefonda kalır" : "Oyun hazır"; $("dugmeler").hidden = false;
-    if (coktu) $("ipucu").textContent = kez > 2 ? "Oyun bu telefonda açılamıyor. Bu ekranın görüntüsünü linki aldığın kişiye gönder." : "Telefonun belleği yetmedi, Safari oyunu kapattı. Diğer uygulamaları kapat; oyun şimdi daha hafif açılacak.";
+    if (coktu && yeni) $("ipucu").textContent = "Oyun güncellendi. Yeniden dene.";
+    else if (coktu) $("ipucu").textContent = kez > 2 ? "Oyun bu telefonda açılamıyor. Bu ekranın görüntüsünü linki aldığın kişiye gönder." : "Telefonun belleği yetmedi, Safari oyunu kapattı. Diğer uygulamaları kapat; oyun şimdi daha hafif açılacak.";
     else if (uygulamaIci) $("ipucu").textContent = "Bu pencere küçük geliyor. Sağ üstteki menüden \"Tarayıcıda aç\"ı seçersen oyun daha rahat çalışır.";
     else if (iphone) { $("ipucu").innerHTML = "Tam ekran için önce telefona kur:<br>Safari'de <b>Paylaş</b> " + paylas + "ve <b>Ana Ekrana Ekle</b>, sonra oyunu simgesinden aç."; $("basla").textContent = "Burada oyna"; }
     else if (!parmak) $("ipucu").textContent = "Bu sürüm telefon için hazırlandı. Bilgisayarda da açılır, tuşlara fareyle basılır.";
@@ -159,22 +167,22 @@
 
   async function ac() {
     // telefon eski sayfayi 10 dakika saklayabilir; eski sayfa yeni oyun dosyalariyla calismaz: sayfanin surumu listeninkine uymuyorsa sayfa bir kez yenilenir
-    let l; const SURUM = "505061594b4a"; try { l = await (await fetch("liste.json", { cache: "no-cache" })).json(); } catch (e) { return hata("Oyun dosyalarına ulaşılamadı. İnternetini kontrol edip yeniden dene."); }
+    let l; const SURUM = "524611b4aeed"; try { l = await (await fetch("liste.json", { cache: "no-cache" })).json(); } catch (e) { return hata("Oyun dosyalarına ulaşılamadı. İnternetini kontrol edip yeniden dene."); }
     if (l.surum !== SURUM) { let ilk = false; try { ilk = sessionStorage.mahalleYenilendi !== l.surum; sessionStorage.mahalleYenilendi = l.surum; } catch (e) {} if (!ilk) return hata("Oyun şu an güncelleniyor. Bir dakika sonra yeniden dene."); try { await fetch(location.href, { cache: "reload" }); } catch (e) {} location.reload(); return; }
     const astc = (() => { try { const g = document.createElement("canvas").getContext("webgl2"), v = !!g.getExtension("WEBGL_compressed_texture_astc"); g.getExtension("WEBGL_lose_context")?.loseContext(); return v; } catch (e) { return true; } })();
     const harita = l.harita || [], gerekli = harita.filter(p => !p.tur || p.tur === (astc ? "astc" : "dxt")), hepsi = [...Object.values(l.dosya), ...gerekli].flatMap(d => d.parcalar), surum = hepsi[0].ad + hepsi.length; toplam = hepsi.reduce((t, p) => t + p.boy, 0);
     let kalan = hepsi; try { depo = await caches.open("mahalle"); const var_ = new Set((await depo.keys()).map(r => r.url)), gerek = new Set(hepsi.map(adresi)); for (const u of var_) if (!gerek.has(u)) await depo.delete(u); kalan = hepsi.filter(p => !var_.has(adresi(p))); } catch (e) { depo = null; }
     const eksikBoy = kalan.reduce((t, p) => t + p.boy, 0); if (depo) inen = toplam - eksikBoy;
-    let eskiHafif = 0; try { if (localStorage.mahalleSurum === surum) eskiHafif = +(localStorage.mahalleHafif || 0); else { localStorage.mahalleSurum = surum; kez = Math.min(kez, 1); } } catch (e) {} hafiflet(Math.min(2, eskiHafif + (coktu ? 1 : 0)));
-    if (coktu) { $("iz").hidden = false; $("iz").textContent = `iz: ${once.as} · ${once.sn} sn · ${once.mb} MB · h${once.h} · ${kez}. kez · ${(navigator.userAgent.match(/Version\/[\d.]+/) || navigator.userAgent.match(/OS [\d_]+/) || ["?"])[0]}${uygulama ? " simge" : ""} · ${screen.width}x${screen.height}@${devicePixelRatio}`; }
-    if (coktu || !uygulama && eksikBoy > 20e6) await ilkEkran(eksikBoy);
+    let eskiHafif = iphone ? 1 : 0, yeni = true; try { yeni = localStorage.mahalleSurum !== SURUM; if (!yeni) eskiHafif = +(localStorage.mahalleHafif || 0); else { localStorage.mahalleSurum = SURUM; kez = 0; } } catch (e) {} hafiflet(Math.min(2, eskiHafif + (coktu && !yeni ? 1 : 0)));
+    if (coktu) { $("iz").hidden = false; $("iz").textContent = `iz: ${once.as} · ${once.sn} sn · ${once.mb} MB · h${once.h} · ${kez}. kez · ${(navigator.userAgent.match(/Version\/[\d.]+/) || navigator.userAgent.match(/OS [\d_]+/) || ["?"])[0]}${uygulama ? " simge" : ""} · ${screen.width}x${screen.height}@${devicePixelRatio}${izler.length > 1 ? " · önce: " + izler.slice(1).join(", ") : ""}`; }
+    if (coktu || !uygulama && eksikBoy > 20e6) await ilkEkran(eksikBoy, yeni);
     uyanik(); document.addEventListener("visibilitychange", uyanik); navigator.storage?.persist?.().catch(() => {}); $("yol").hidden = false; goster();
-    const veri = new URL("oyun.data", location.href).href, kodu = new URL("oyun.wasm", location.href).href, asil = window.fetch.bind(window); let u, kuruldu, bitti, istenen = 0, sonHareket = Infinity; const kurulum = new Promise(r => kuruldu = r), haritaBitti = new Promise((r, h) => { bitti = o => o ? r() : h(new Error("harita")); }), durumlar = []; haritaBitti.catch(() => {});
+    const veri = new URL("oyun.data", location.href).href, kodu = new URL("oyun.wasm", location.href).href, asil = window.fetch.bind(window); let u, kuruldu, bitti, istenen = 0, sonHareket = Infinity; const kurulum = new Promise(r => kuruldu = r), haritaBitti = new Promise((r, h) => { bitti = o => o ? r() : h(new Error("harita")); }), durumlar = [], yolda = new Set(); haritaBitti.catch(() => {});
     // Harita parcalari oyunun paketinde degil: oyun sirayla ister, sayfa acip dogrudan oyunun bellegine yazar, ekran kartina gidince silinir (TelefonHarita.cs)
     window.mahalleHarita = {
-      durum: no => durumlar[no] | 0, bitti,
+      durum(no) { const d = durumlar[no] | 0; if (d === 1 && yolda.delete(no) && !yolda.size) isaret("ilk kare"); return d; }, bitti, // son parca da alindiysa sirada ilk goruntu var
       iste(no, boy, yaz) {
-        durumlar[no] = 0; sonHareket = performance.now(); isaret("harita " + ++istenen + "/" + gerekli.length); hazirla(.6 + .4 * istenen / gerekli.length);
+        durumlar[no] = 0; yolda.add(no); sonHareket = performance.now(); isaret("harita " + ++istenen + "/" + gerekli.length); hazirla(.6 + .4 * istenen / gerekli.length);
         (async () => {
           for (let d = 0; ; d++) try {
             let n = 0; const o = akis(harita[no]).getReader(); for (;;) { const { done, value } = await o.read(); if (done) break; if (n + value.length > boy) throw new Error("fazla"); yaz(value, n); n += value.length; birak(value); }
