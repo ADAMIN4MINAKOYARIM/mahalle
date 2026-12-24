@@ -112,27 +112,34 @@
   const goster = () => { if (durdu || !$("cubuk")) return; const o = Math.min(1, inen / toplam); $("cubuk").style.width = (o * 80 + hazir * 20) + "%"; $("durum").textContent = o < 1 ? "İndiriliyor: " + MB(inen) + " / " + MB(toplam) + " MB" : "Mahalle hazırlanıyor"; };
   const hazirla = x => { hazir = Math.max(hazir, x); goster(); }, say = n => { inen += n; goster(); };
 
+  // Kopyalanan parca hemen birakilir: tarayici cop toplamayi beklerse acilista yuzlerce MB artik birikiyor
+  const birak = v => { try { const b = v.buffer || v; if (b.transfer) b.transfer(0); } catch (e) {} };
   async function getir(p) {
     for (let d = 0; ; d++) {
       let n = 0;
       try {
         const r = await fetch(adresi(p)); if (!r.ok) throw new Error(r.status); const b = new Uint8Array(p.boy), o = r.body.getReader();
-        for (;;) { const { done, value } = await o.read(); if (done) break; if (n + value.length > p.boy) throw new Error("fazla"); b.set(value, n); n += value.length; say(value.length); }
+        for (;;) { const { done, value } = await o.read(); if (done) break; if (n + value.length > p.boy) throw new Error("fazla"); b.set(value, n); n += value.length; say(value.length); birak(value); }
         if (n !== p.boy) throw new Error("eksik"); return b;
       } catch (e) { say(-n); if (d >= 5) throw e; await bekle(600 * 2 ** d); }
     }
   }
   /** Eksik parcalari ucer ucer indirip telefona yazar; yazilamayan parca bellekte kalir */
   async function indir(l) {
-    const is = l.slice(), isci = async () => { for (let p; p = is.shift();) { const b = await getir(p); try { await depo.put(adresi(p), new Response(b, { headers: { "Content-Type": "application/octet-stream" } })); } catch (e) { elde.set(adresi(p), b); } } };
+    const is = l.slice(), isci = async () => { for (let p; p = is.shift();) { const b = await getir(p); try { await depo.put(adresi(p), new Response(b, { headers: { "Content-Type": "application/octet-stream" } })); birak(b); } catch (e) { elde.set(adresi(p), b); } } };
     await Promise.all([isci(), isci(), isci()]);
   }
   /** Bir dosyanin parcalarini sirayla okur ve gzip'i acar */
   function akis(d) {
-    let i = 0, o = null; const ac = async p => { const u = adresi(p), r = elde.has(u) ? null : depo && await depo.match(u); return (r || new Response(elde.get(u) || await getir(p))).body.getReader(); };
-    return new ReadableStream({ async pull(c) { try { for (;;) { if (!o) { if (i >= d.parcalar.length) return c.close(); o = await ac(d.parcalar[i++]); } const { done, value } = await o.read(); if (!done) return c.enqueue(value); o = null; } } catch (e) { c.error(e); } } }, { highWaterMark: 1 }).pipeThrough(new DecompressionStream("gzip"));
+    const g = new DecompressionStream("gzip"), w = g.writable.getWriter();
+    (async () => { try { for (const p of d.parcalar) { const u = adresi(p), r = elde.has(u) ? null : depo && await depo.match(u), o = (r || new Response(elde.get(u) || await getir(p))).body.getReader(); for (;;) { const { done, value } = await o.read(); if (done) break; await w.write(value); birak(value); } } await w.close(); } catch (e) { w.abort(e).catch(() => {}); } })();
+    return g.readable;
   }
-  const acik = d => new Response(akis(d), { headers: { "Content-Length": String(d.boy), "Content-Type": "application/octet-stream" } });
+  /** Dosyanin tamami tek dizide */
+  async function topla(d) { const b = new Uint8Array(d.boy), o = akis(d).getReader(); let n = 0; for (;;) { const { done, value } = await o.read(); if (done) break; b.set(value, n); n += value.length; birak(value); } if (n !== d.boy) throw new Error("eksik"); return b; }
+  /** Okuyan her parcayi hemen kopyalar: uc adim geride kalan birakilir */
+  const artiksiz = () => { const l = []; return new TransformStream({ transform(v, c) { c.enqueue(v); l.push(v); if (l.length > 3) birak(l.shift()); } }); };
+  const acik = d => new Response(akis(d).pipeThrough(artiksiz()), { headers: { "Content-Length": String(d.boy), "Content-Type": "application/octet-stream" } });
   const betik = u => new Promise((r, x) => { const s = document.createElement("script"); s.src = u; s.onload = r; s.onerror = () => x(new Error("betik")); document.body.appendChild(s); });
 
   // Oyun telefonda yoksa indirme kendiliginden baslamaz: once ilk ekran. iPhone'da ana ekrana eklenen oyunun deposu Safari'ninkinden ayri olabilir, o yuzden kurmak indirmeden once anlatilir.
@@ -152,23 +159,37 @@
 
   async function ac() {
     let l; try { l = await (await fetch("oyun.json", { cache: "no-cache" })).json(); } catch (e) { return hata("Oyun dosyalarına ulaşılamadı. İnternetini kontrol edip yeniden dene."); }
-    const ag = l.ag || [], hepsi = [...Object.values(l.dosya), ...ag].flatMap(d => d.parcalar), surum = hepsi[0].ad + hepsi.length; toplam = hepsi.reduce((t, p) => t + p.boy, 0);
+    const astc = (() => { try { const g = document.createElement("canvas").getContext("webgl2"), v = !!g.getExtension("WEBGL_compressed_texture_astc"); g.getExtension("WEBGL_lose_context")?.loseContext(); return v; } catch (e) { return true; } })();
+    const harita = l.harita || [], gerekli = harita.filter(p => !p.tur || p.tur === (astc ? "astc" : "dxt")), hepsi = [...Object.values(l.dosya), ...gerekli].flatMap(d => d.parcalar), surum = hepsi[0].ad + hepsi.length; toplam = hepsi.reduce((t, p) => t + p.boy, 0);
     let kalan = hepsi; try { depo = await caches.open("mahalle"); const var_ = new Set((await depo.keys()).map(r => r.url)), gerek = new Set(hepsi.map(adresi)); for (const u of var_) if (!gerek.has(u)) await depo.delete(u); kalan = hepsi.filter(p => !var_.has(adresi(p))); } catch (e) { depo = null; }
     const eksikBoy = kalan.reduce((t, p) => t + p.boy, 0); if (depo) inen = toplam - eksikBoy;
     let eskiHafif = 0; try { if (localStorage.mahalleSurum === surum) eskiHafif = +(localStorage.mahalleHafif || 0); else { localStorage.mahalleSurum = surum; kez = Math.min(kez, 1); } } catch (e) {} hafiflet(Math.min(2, eskiHafif + (coktu ? 1 : 0)));
     if (coktu) { $("iz").hidden = false; $("iz").textContent = `iz: ${once.as} · ${once.sn} sn · ${once.mb} MB · h${once.h} · ${kez}. kez · ${(navigator.userAgent.match(/Version\/[\d.]+/) || navigator.userAgent.match(/OS [\d_]+/) || ["?"])[0]}${uygulama ? " simge" : ""} · ${screen.width}x${screen.height}@${devicePixelRatio}`; }
     if (coktu || !uygulama && eksikBoy > 20e6) await ilkEkran(eksikBoy);
     uyanik(); document.addEventListener("visibilitychange", uyanik); navigator.storage?.persist?.().catch(() => {}); $("yol").hidden = false; goster();
-    const veri = new URL("oyun.data", location.href).href, kodu = new URL("oyun.wasm", location.href).href, asil = window.fetch.bind(window); let u, kuruldu, bitti; const kurulum = new Promise(r => kuruldu = r), agBitti = new Promise(r => bitti = r);
+    const veri = new URL("oyun.data", location.href).href, kodu = new URL("oyun.wasm", location.href).href, asil = window.fetch.bind(window); let u, kuruldu, bitti, istenen = 0, sonHareket = Infinity; const kurulum = new Promise(r => kuruldu = r), haritaBitti = new Promise((r, h) => { bitti = o => o ? r() : h(new Error("harita")); }), durumlar = []; haritaBitti.catch(() => {});
+    // Harita parcalari oyunun paketinde degil: oyun sirayla ister, sayfa acip dogrudan oyunun bellegine yazar, ekran kartina gidince silinir (TelefonHarita.cs)
+    window.mahalleHarita = {
+      durum: no => durumlar[no] | 0, bitti,
+      iste(no, boy, yaz) {
+        durumlar[no] = 0; sonHareket = performance.now(); isaret("harita " + ++istenen + "/" + gerekli.length); hazirla(.6 + .4 * istenen / gerekli.length);
+        (async () => {
+          for (let d = 0; ; d++) try {
+            let n = 0; const o = akis(harita[no]).getReader(); for (;;) { const { done, value } = await o.read(); if (done) break; if (n + value.length > boy) throw new Error("fazla"); yaz(value, n); n += value.length; birak(value); }
+            if (n !== boy) throw new Error("eksik"); durumlar[no] = 1; return;
+          } catch (e) { console.warn("harita parcasi", no, e); if (d >= 4) { durumlar[no] = -1; return; } await bekle(400 * 2 ** d); }
+        })();
+      }
+    };
     try {
       if (depo && kalan.length) { isaret("indirme"); await indir(kalan); }
-      isaret("kod"); let modul = await WebAssembly.compile(await new Response(akis(l.dosya.kod)).arrayBuffer()); hazirla(.2);
-      const cerceve = URL.createObjectURL(new Blob([await new Response(akis(l.dosya.cerceve)).arrayBuffer()], { type: "text/javascript" }));
+      isaret("kod"); const kb = await topla(l.dosya.kod); let modul = await WebAssembly.compile(kb); birak(kb); hazirla(.2);
+      const cerceve = URL.createObjectURL(new Blob([await topla(l.dosya.cerceve)], { type: "text/javascript" }));
       WebAssembly.instantiateStreaming = async (_, ithal) => { const module = modul, instance = await WebAssembly.instantiate(module, ithal); modul = null; bellek = Object.values(instance.exports).find(x => x instanceof WebAssembly.Memory) || null; kuruldu(); return { module, instance }; };
-      // motor dosyalarini bu adreslerden ister: kod zaten hazir, veri kod kurulduktan sonra, harita parcalari istendikce verilir
+      // motor dosyalarini bu adreslerden ister: kod zaten hazir, veri kod kurulduktan sonra verilir
       window.fetch = (a, o) => {
         const y = String(typeof a === "string" ? a : a && a.url || a); if (y === kodu) return Promise.resolve(new Response("")); if (y === veri) return kurulum.then(() => { isaret("veri"); hazirla(.3); return acik(l.dosya.veri); });
-        const m = /\/ag-(\d+|bitti)\.bin$/.exec(y); if (!m) return asil(a, o); if (m[1] === "bitti") { bitti(); return Promise.resolve(new Response("1")); } isaret("harita " + (+m[1] + 1) + "/" + ag.length); hazirla(.6 + .4 * m[1] / ag.length); return Promise.resolve(acik(ag[+m[1]]));
+        return asil(a, o);
       };
       await betik(l.yukleyici);
       u = await createUnityInstance(tuval, { ...AYAR, dataUrl: veri, frameworkUrl: cerceve, codeUrl: kodu, streamingAssetsUrl: "StreamingAssets", cacheControl: () => "no-store",
@@ -176,7 +197,7 @@
         webglContextAttributes: { powerPreference: "high-performance", alpha: false, antialias: false, preserveDrawingBuffer: false },
         errorHandler: m => { console.error(m); if (/memory|abort|unreachable|out of bounds|table index/i.test(m)) durdur(basladi ? "Oyun durdu. Diğer uygulamaları kapatıp yeniden aç." : "Oyun açılamadı, telefonun belleği yetmedi. Diğer uygulamaları kapatıp yeniden aç.", !basladi || /memory/i.test(m)); return true; },
         showBanner: (m, t) => { if (t === "error") hata("Oyun açılamadı. Sayfayı yenileyip yeniden dene."); (t === "error" ? console.error : console.warn)(m); } }, p => { if (p >= .9) { if (asama === "veri") isaret("sahne"); hazirla(.35 + (p - .9) * 2); } });
-      if (ag.length) await Promise.race([agBitti, bekle(90000)]);
+      if (harita.length) { const nob = setInterval(() => { if (document.visibilityState === "visible" && performance.now() - sonHareket > 60000) bitti(0); }, 5000); try { await haritaBitti; } finally { clearInterval(nob); } }
     } catch (e) { console.error(e); if (durdu) return; const inmedi = inen < toplam; isaret(""); return hata(inmedi ? "İndirme yarıda kaldı. İnternetini kontrol edip yeniden dene; inen kısım boşa gitmez." : "Oyun açılamadı. Diğer uygulamaları ve sekmeleri kapatıp yeniden dene."); }
     if (durdu) return; window.oyun = u; basladi = true; isaret("oyun"); document.body.classList.add("oyunda"); $("yukleme").classList.add("git"); setTimeout(() => $("yukleme")?.remove(), 700);
     setInterval(() => { if (document.visibilityState !== "visible" || durdu) return; if (performance.now() - gorundu > 60000) kez = 0; yaz(true); }, 5000); setTimeout(() => { if (!durdu) { kez = 0; yaz(document.visibilityState === "visible"); } }, 60000);
